@@ -47,7 +47,7 @@ class Replicators(nn.Module):
         self.w1 = nn.Parameter(w1)
         self.w2 = nn.Parameter(w2)
 
-    def mutate(self, mutation_rate=0.01, mutation_strength=0.0):
+    def mutate(self, mutation_rate=0.01, mutation_strength=0.1):
         old_weights = self.get_weights()
         mutation_mask = (torch.rand_like(old_weights) < mutation_rate).float()
         mutation_noise = torch.randn_like(old_weights) * mutation_strength
@@ -121,25 +121,26 @@ def plot(weights, scores):
 if __name__=='__main__':
     F = 32
     D = 16
-    K = 1024
+    K = 512
     temperature = 0.1
     steps = 1000000
-    n_to_replace = 32
-    keep_each = 1
+    n_to_replace = 10
+    keep_each = 1000
     weight_space = []
     all_scores = []
     device = 'mps'
     replicators = Replicators(F, D, K).to(device)
     cmap = sns.color_palette('viridis', as_cmap=True)
-    combo_mask = (torch.rand_like(replicators.get_weights()[:1]) < 0.5).float()
+    # combo_mask = (torch.rand_like(replicators.get_weights()[:1]) < 0.5).float()
     with torch.inference_mode():
         with tqdm(total=steps, initial=0, dynamic_ncols=True) as pbar:
             for stepi in range(steps):
+                combo_mask = (torch.rand_like(replicators.get_weights()[:1]) < 0.5).float()
                 
-                # old_weights = torch.clone(replicators.get_weights())
-                # normed_weights = (old_weights - old_weights.mean(dim=0, keepdim=True))/(old_weights.std(dim=0, keepdim=True) + 1e-8)
-                # normed_weights = (normed_weights - normed_weights.mean(dim=1, keepdim=True))/(normed_weights.std(dim=1, keepdim=True) + 1e-8)
-                # replicators.put_weights(normed_weights)
+                old_weights = torch.clone(replicators.get_weights())
+                normed_weights = old_weights#(old_weights - old_weights.mean(dim=0, keepdim=True))/(old_weights.std(dim=0, keepdim=True) + 1e-8)
+                normed_weights = (normed_weights - normed_weights.mean(dim=1, keepdim=True))/(normed_weights.std(dim=1, keepdim=True) + 1e-8)
+                replicators.put_weights(normed_weights)
 
                 old_weights = torch.clone(replicators.get_weights())
                 left_weights = old_weights[np.random.choice(np.arange(K), size=K, replace=False)]
@@ -157,8 +158,8 @@ if __name__=='__main__':
                 scores = torch.cosine_similarity(combo_weights, new_replicators)
                 pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f}')
 
-                new_replicators = (new_replicators - new_replicators.mean(dim=0, keepdim=True))/(new_replicators.std(dim=0, keepdim=True) + 1e-8)
-                new_replicators = (new_replicators - new_replicators.mean(dim=1, keepdim=True))/(new_replicators.std(dim=1, keepdim=True) + 1e-8)
+                # new_replicators = (new_replicators - new_replicators.mean(dim=0, keepdim=True))/(new_replicators.std(dim=0, keepdim=True) + 1e-8)
+                # new_replicators = (new_replicators - new_replicators.mean(dim=1, keepdim=True))/(new_replicators.std(dim=1, keepdim=True) + 1e-8)
                 replicators.put_weights(new_replicators)
                 # replicators.crossover(torch.softmax(scores/temperature, 0), new_replicators, n_to_replace=n_to_replace)
                 # replicators.mutate()
