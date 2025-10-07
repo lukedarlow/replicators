@@ -47,7 +47,7 @@ class Replicators(nn.Module):
         self.w1 = nn.Parameter(w1)
         self.w2 = nn.Parameter(w2)
 
-    def mutate(self, mutation_rate=0.01, mutation_strength=0.1):
+    def mutate(self, mutation_rate=0.01, mutation_strength=0.0):
         old_weights = self.get_weights()
         mutation_mask = (torch.rand_like(old_weights) < mutation_rate).float()
         mutation_noise = torch.randn_like(old_weights) * mutation_strength
@@ -121,10 +121,10 @@ def plot(weights, scores):
 if __name__=='__main__':
     F = 32
     D = 16
-    K = 512
-    temperature = 0.01
+    K = 2048
+    temperature = 0.1
     steps = 1000000
-    n_to_replace = 64
+    n_to_replace = 32
     keep_each = 2000
     weight_space = []
     all_scores = []
@@ -137,6 +137,7 @@ if __name__=='__main__':
                 
                 old_weights = replicators.get_weights()
                 normed_weights = (old_weights - old_weights.mean(dim=0, keepdim=True))/(old_weights.std(dim=0, keepdim=True) + 1e-8)
+                normed_weights = (normed_weights - normed_weights.mean(dim=1, keepdim=True))/(normed_weights.std(dim=1, keepdim=True) + 1e-8)
                 replicators.put_weights(normed_weights)
                 
                 x = torch.arange(0, replicators.total_size, device=device).float()
