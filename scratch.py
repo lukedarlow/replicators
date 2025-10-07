@@ -1,0 +1,139 @@
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import matplotlib.pyplot as plt
+import seaborn as sns
+sns.set_style("darkgrid")
+import umap
+import math
+from tqdm.auto import tqdm
+
+class Replicators(nn.Module):
+    """
+    
+    """
+    def __init__(self, F, D, K):
+        super().__init__()
+        self.total_size = (F + 1) * D
+        self.F = F
+        self.register_buffer('frequencies', torch.from_numpy(np.linspace(0, self.total_size//2, F//2)).float())
+        self.D = D
+        self.K = K
+
+        in_dims = F
+        out_dims = D
+
+        self.register_parameter('w1', nn.Parameter(torch.empty((K, in_dims, out_dims)).uniform_(
+                -1/math.sqrt(in_dims + out_dims),
+                 1/math.sqrt(in_dims + out_dims)
+        )))
+        self.nw1 = in_dims * out_dims
+        
+        in_dims = D
+        out_dims = 1
+        self.register_parameter('w2', nn.Parameter(torch.empty((K, in_dims, out_dims)).uniform_(
+                -1/math.sqrt(in_dims + out_dims),
+                 1/math.sqrt(in_dims + out_dims)
+        )))
+        self.nw2 = in_dims * out_dims
+
+    def get_weights(self):
+        return torch.concatenate((self.w1.flatten(1), self.w2.flatten(1)), -1)
+    
+    def put_weights(self, new_weights):
+        w1 = new_weights[:, :self.nw1].reshape(self.w1.shape)
+        w2 = new_weights[:, self.nw1:].reshape(self.w2.shape)
+        self.w1 = nn.Parameter(w1)
+        self.w2 = nn.Parameter(w2)
+
+    def crossover(self, scores, replicants, n_to_replace):
+        ordering = torch.argsort(scores)
+        select_probabilities = scores.detach().cpu().numpy()
+        select_indices = np.random.choice(np.arange(len(scores)), size=n_to_replace*2, p=select_probabilities, replace=True)
+        old_weights = self.get_weights()
+
+        left_weights = old_weights[select_indices[:n_to_replace]]
+        right_weights = old_weights[select_indices[n_to_replace:]]
+        combo_mask = (torch.rand_like(left_weights) < 0.5).float()
+        combo_weights = left_weights * combo_mask + right_weights * (1-combo_mask)
+        # new_weights = replicants[select_indices]
+
+        new_weights = torch.concatenate((combo_weights, old_weights[ordering[n_to_replace:]]), 0)
+        self.put_weights(new_weights)
+
+
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        x shape = (B=self.total_size)
+        """
+        x = x.unsqueeze(1).expand(-1, self.K).unsqueeze(-1)
+        x_fourier = torch.concatenate((torch.sin(2 * torch.pi * x * self.frequencies.reshape(1, 1, -1)), torch.cos(2 * torch.pi * x * self.frequencies.reshape(1, 1, -1))), -1)
+
+                                      
+        
+        out = torch.einsum('tkf,kfd->tkd', x_fourier, self.w1)
+        out = torch.relu(out)
+        out = torch.einsum('tkd,kdg->tkg', out, self.w2).squeeze(-1)
+
+        return out.T
+
+def plot(weights, scores):
+    umapper = umap.UMAP(n_components=2,
+                        n_neighbors=15,
+                        metric='cosine',
+                        spread=1.0,
+                        min_dist=0.1)
+    x_locs = umapper.fit_transform(np.concatenate(weight_space, axis=0)).reshape(len(weight_space), K, 2)
+    frame_i = len(weights) - 1
+    # print(f'Plotting frame {frame_i}')
+    fig = plt.figure(figsize=(10, 10))
+    ax = fig.add_subplot(111)
+    normed_scores = scores[frame_i]
+    c = cmap(normed_scores)
+    s = 30 * 140 * normed_scores
+    ax.scatter(x_locs[frame_i,:,0], x_locs[frame_i, :, 1], s=s, c=c, edgecolors='none', alpha=0.7)
+    ax.set_xlim([np.min(x_locs[:, :, 0]) - np.ptp(x_locs[:, :, 0])*0.1, np.max(x_locs[:, :, 0]) + np.ptp(x_locs[:, :, 0])*0.1])
+    ax.set_ylim([np.min(x_locs[:, :, 1]) - np.ptp(x_locs[:, :, 1])*0.1, np.max(x_locs[:, :, 1]) + np.ptp(x_locs[:, :, 1])*0.1])
+    fig.tight_layout(pad=0.1)
+    fig.savefig('test.png')
+
+
+if __name__=='__main__':
+    F = 32
+    D = 32
+    K = 512
+    temperature = 0.01
+    steps = 1000000
+    keep_each = 2000
+    weight_space = []
+    all_scores = []
+    device = 'mps'
+    replicators = Replicators(F, D, K).to(device)
+    cmap = sns.color_palette('viridis', as_cmap=True)
+    with torch.inference_mode():
+        with tqdm(total=steps, initial=0, dynamic_ncols=True) as pbar:
+            for stepi in range(steps):
+                
+                
+                
+                x = torch.arange(0, replicators.total_size, device=device).float()
+                new_replicators = replicators(x)
+                old_weights = replicators.get_weights()
+                scores = torch.softmax(torch.cosine_similarity(old_weights, new_replicators)/temperature, 0)
+                pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f}')
+                replicators.crossover(scores, new_replicators, int(K*0.01))
+                if stepi%keep_each == 0:
+                    weight_space.append(old_weights.detach().cpu().numpy())
+                    all_scores.append(scores.detach().cpu().numpy())
+                    weight_space = weight_space[-20:]
+                    all_scores = all_scores[-20:]
+                    plot(weight_space[-20:], all_scores[-20:])
+        
+        
+        
+
+
+    
+
