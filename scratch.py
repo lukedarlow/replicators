@@ -47,6 +47,13 @@ class Replicators(nn.Module):
         self.w1 = nn.Parameter(w1)
         self.w2 = nn.Parameter(w2)
 
+    def mutate(self, mutation_rate=0.01, mutation_strength=0.1):
+        old_weights = self.get_weights()
+        mutation_mask = (torch.rand_like(old_weights) < mutation_rate).float()
+        mutation_noise = torch.randn_like(old_weights) * mutation_strength
+        new_weights = old_weights + mutation_mask * mutation_noise
+        self.put_weights(new_weights)
+
     def crossover(self, scores, replicants, n_to_replace):
         ordering = torch.argsort(scores)
         select_probabilities = scores.detach().cpu().numpy()
@@ -57,7 +64,7 @@ class Replicators(nn.Module):
         right_weights = old_weights[select_indices[n_to_replace:]]
         combo_mask = (torch.rand_like(left_weights) < 0.5).float()
         combo_weights = left_weights * combo_mask + right_weights * (1-combo_mask)
-        # new_weights = replicants[select_indices]
+        # replicated_weights = replicants[select_indices]
 
         new_weights = torch.concatenate((combo_weights, old_weights[ordering[n_to_replace:]]), 0)
         self.put_weights(new_weights)
@@ -90,9 +97,10 @@ def plot(weights, scores):
     # print(f'Plotting frame {frame_i}')
     fig = plt.figure(figsize=(10, 10))
     ax = fig.add_subplot(111)
-    normed_scores = scores[frame_i]
+    normed_scores = (scores[frame_i]+1)/2
+    normed_scores = (normed_scores - normed_scores.min()) / (normed_scores.max() - normed_scores.min() + 1e-8)
     c = cmap(normed_scores)
-    s = 30 * 140 * normed_scores
+    s = 5 * 60 * normed_scores
     ax.scatter(x_locs[frame_i,:,0], x_locs[frame_i, :, 1], s=s, c=c, edgecolors='none', alpha=0.7)
     ax.set_xlim([np.min(x_locs[:, :, 0]) - np.ptp(x_locs[:, :, 0])*0.1, np.max(x_locs[:, :, 0]) + np.ptp(x_locs[:, :, 0])*0.1])
     ax.set_ylim([np.min(x_locs[:, :, 1]) - np.ptp(x_locs[:, :, 1])*0.1, np.max(x_locs[:, :, 1]) + np.ptp(x_locs[:, :, 1])*0.1])
@@ -102,8 +110,8 @@ def plot(weights, scores):
 
 if __name__=='__main__':
     F = 32
-    D = 32
-    K = 512
+    D = 16
+    K = 2048
     temperature = 0.01
     steps = 1000000
     keep_each = 2000
@@ -121,15 +129,17 @@ if __name__=='__main__':
                 x = torch.arange(0, replicators.total_size, device=device).float()
                 new_replicators = replicators(x)
                 old_weights = replicators.get_weights()
-                scores = torch.softmax(torch.cosine_similarity(old_weights, new_replicators)/temperature, 0)
+                scores = torch.cosine_similarity(old_weights, new_replicators)
                 pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f}')
-                replicators.crossover(scores, new_replicators, int(K*0.01))
+                
+                replicators.crossover(torch.softmax(scores/temperature, 0), new_replicators, 5)
+                replicators.mutate()
                 if stepi%keep_each == 0:
                     weight_space.append(old_weights.detach().cpu().numpy())
                     all_scores.append(scores.detach().cpu().numpy())
-                    weight_space = weight_space[-20:]
-                    all_scores = all_scores[-20:]
-                    plot(weight_space[-20:], all_scores[-20:])
+                    weight_space = weight_space[-1:]
+                    all_scores = all_scores[-1:]
+                    plot(weight_space[-1:], all_scores[-1:])
         
         
         
