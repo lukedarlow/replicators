@@ -17,7 +17,7 @@ class Replicators(nn.Module):
         super().__init__()
         self.total_size = (F + 1) * D
         self.F = F
-        self.register_buffer('frequencies', torch.from_numpy(np.linspace(0, self.total_size//2, F//2)).float())
+        self.register_buffer('frequencies', torch.from_numpy(np.linspace(1/(F/2), F/2, F//2)).float())
         self.D = D
         self.K = K
 
@@ -75,7 +75,7 @@ class Replicators(nn.Module):
         """
         x shape = (B=self.total_size)
         """
-        x = x.unsqueeze(1).expand(-1, self.K).unsqueeze(-1)
+        x = x.unsqueeze(1).expand(-1, self.K).unsqueeze(-1)/x.shape[0]
         x_fourier = torch.concatenate((torch.sin(2 * torch.pi * x * self.frequencies.reshape(1, 1, -1)), torch.cos(2 * torch.pi * x * self.frequencies.reshape(1, 1, -1))), -1)
 
                                       
@@ -121,34 +121,47 @@ def plot(weights, scores):
 if __name__=='__main__':
     F = 32
     D = 16
-    K = 2048
+    K = 1024
     temperature = 0.1
     steps = 1000000
     n_to_replace = 32
-    keep_each = 2000
+    keep_each = 1
     weight_space = []
     all_scores = []
     device = 'mps'
     replicators = Replicators(F, D, K).to(device)
     cmap = sns.color_palette('viridis', as_cmap=True)
+    combo_mask = (torch.rand_like(replicators.get_weights()[:1]) < 0.5).float()
     with torch.inference_mode():
         with tqdm(total=steps, initial=0, dynamic_ncols=True) as pbar:
             for stepi in range(steps):
                 
-                old_weights = replicators.get_weights()
-                normed_weights = (old_weights - old_weights.mean(dim=0, keepdim=True))/(old_weights.std(dim=0, keepdim=True) + 1e-8)
-                normed_weights = (normed_weights - normed_weights.mean(dim=1, keepdim=True))/(normed_weights.std(dim=1, keepdim=True) + 1e-8)
-                replicators.put_weights(normed_weights)
+                # old_weights = torch.clone(replicators.get_weights())
+                # normed_weights = (old_weights - old_weights.mean(dim=0, keepdim=True))/(old_weights.std(dim=0, keepdim=True) + 1e-8)
+                # normed_weights = (normed_weights - normed_weights.mean(dim=1, keepdim=True))/(normed_weights.std(dim=1, keepdim=True) + 1e-8)
+                # replicators.put_weights(normed_weights)
+
+                old_weights = torch.clone(replicators.get_weights())
+                left_weights = old_weights[np.random.choice(np.arange(K), size=K, replace=False)]
+                right_weights = old_weights
+                combo_weights = left_weights * combo_mask + right_weights * (1-combo_mask)
+                replicators.put_weights(combo_weights)
+
                 
                 x = torch.arange(0, replicators.total_size, device=device).float()
                 new_replicators = replicators(x)
-
-                old_weights = replicators.get_weights()
-                scores = torch.cosine_similarity(old_weights, new_replicators)
-                pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f}')
                 
-                replicators.crossover(torch.softmax(scores/temperature, 0), new_replicators, n_to_replace=n_to_replace)
-                replicators.mutate()
+
+                # old_weights = replicators.get_weights()
+
+                scores = torch.cosine_similarity(combo_weights, new_replicators)
+                pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f}')
+
+                new_replicators = (new_replicators - new_replicators.mean(dim=0, keepdim=True))/(new_replicators.std(dim=0, keepdim=True) + 1e-8)
+                new_replicators = (new_replicators - new_replicators.mean(dim=1, keepdim=True))/(new_replicators.std(dim=1, keepdim=True) + 1e-8)
+                replicators.put_weights(new_replicators)
+                # replicators.crossover(torch.softmax(scores/temperature, 0), new_replicators, n_to_replace=n_to_replace)
+                # replicators.mutate()
                 
 
                 if stepi%keep_each == 0:
