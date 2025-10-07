@@ -94,16 +94,26 @@ def plot(weights, scores):
                         min_dist=0.1)
     x_locs = umapper.fit_transform(np.concatenate(weight_space, axis=0)).reshape(len(weight_space), K, 2)
     frame_i = len(weights) - 1
+    weights_normed = (weights[frame_i] - np.min(weights[frame_i])) / (np.max(weights[frame_i]) - np.min(weights[frame_i]) + 1e-8)
+
     # print(f'Plotting frame {frame_i}')
-    fig = plt.figure(figsize=(10, 10))
-    ax = fig.add_subplot(111)
+    fig = plt.figure(figsize=(10 + 10, 10))
+    ax1 = fig.add_subplot(121)
     normed_scores = (scores[frame_i]+1)/2
     normed_scores = (normed_scores - normed_scores.min()) / (normed_scores.max() - normed_scores.min() + 1e-8)
     c = cmap(normed_scores)
     s = 5 * 60 * normed_scores
-    ax.scatter(x_locs[frame_i,:,0], x_locs[frame_i, :, 1], s=s, c=c, edgecolors='none', alpha=0.7)
-    ax.set_xlim([np.min(x_locs[:, :, 0]) - np.ptp(x_locs[:, :, 0])*0.1, np.max(x_locs[:, :, 0]) + np.ptp(x_locs[:, :, 0])*0.1])
-    ax.set_ylim([np.min(x_locs[:, :, 1]) - np.ptp(x_locs[:, :, 1])*0.1, np.max(x_locs[:, :, 1]) + np.ptp(x_locs[:, :, 1])*0.1])
+    ax1.scatter(x_locs[frame_i,:,0], x_locs[frame_i, :, 1], s=s, c=c, edgecolors='none', alpha=0.7)
+    ax1.set_xlim([np.min(x_locs[:, :, 0]) - np.ptp(x_locs[:, :, 0])*0.1, np.max(x_locs[:, :, 0]) + np.ptp(x_locs[:, :, 0])*0.1])
+    ax1.set_ylim([np.min(x_locs[:, :, 1]) - np.ptp(x_locs[:, :, 1])*0.1, np.max(x_locs[:, :, 1]) + np.ptp(x_locs[:, :, 1])*0.1])
+
+    ax2 = fig.add_subplot(122)
+    ax2.imshow(cmap(weights_normed))
+    ax1.set_xticklabels([])
+    ax1.set_yticklabels([])
+    ax2.set_xticklabels([])
+    ax2.set_yticklabels([])
+    ax2.axis('off')
     fig.tight_layout(pad=0.1)
     fig.savefig('test.png')
 
@@ -111,9 +121,10 @@ def plot(weights, scores):
 if __name__=='__main__':
     F = 32
     D = 16
-    K = 2048
+    K = 512
     temperature = 0.01
     steps = 1000000
+    n_to_replace = 64
     keep_each = 2000
     weight_space = []
     all_scores = []
@@ -124,16 +135,21 @@ if __name__=='__main__':
         with tqdm(total=steps, initial=0, dynamic_ncols=True) as pbar:
             for stepi in range(steps):
                 
-                
+                old_weights = replicators.get_weights()
+                normed_weights = (old_weights - old_weights.mean(dim=0, keepdim=True))/(old_weights.std(dim=0, keepdim=True) + 1e-8)
+                replicators.put_weights(normed_weights)
                 
                 x = torch.arange(0, replicators.total_size, device=device).float()
                 new_replicators = replicators(x)
+
                 old_weights = replicators.get_weights()
                 scores = torch.cosine_similarity(old_weights, new_replicators)
                 pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f}')
                 
-                replicators.crossover(torch.softmax(scores/temperature, 0), new_replicators, 5)
+                replicators.crossover(torch.softmax(scores/temperature, 0), new_replicators, n_to_replace=n_to_replace)
                 replicators.mutate()
+                
+
                 if stepi%keep_each == 0:
                     weight_space.append(old_weights.detach().cpu().numpy())
                     all_scores.append(scores.detach().cpu().numpy())
