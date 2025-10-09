@@ -83,6 +83,7 @@ class Replicators(nn.Module):
         out = torch.einsum('tkf,kfd->tkd', x_fourier, self.w1)
         out = torch.relu(out)
         out = torch.einsum('tkd,kdg->tkg', out, self.w2).squeeze(-1)
+        out = torch.tanh(out)
 
         return out.T
 
@@ -111,10 +112,11 @@ def plot(weights, scores):
 if __name__=='__main__':
     F = 32
     D = 16
-    K = 2048
+    K = 512
     temperature = 0.01
-    steps = 1000000
-    keep_each = 2000
+    steps = 10000
+    keep_each = 1
+    num_replace = 0
     weight_space = []
     all_scores = []
     device = 'mps'
@@ -127,12 +129,24 @@ if __name__=='__main__':
                 
                 
                 x = torch.arange(0, replicators.total_size, device=device).float()
-                new_replicators = replicators(x)
+
+                # Get the old weights
                 old_weights = replicators.get_weights()
-                scores = torch.cosine_similarity(old_weights, new_replicators)
+
+                # Update the weights
+                new_weights = replicators(x)
+
+                # new_weights = (new_weights - new_weights.mean(0, keepdim=True))/(new_weights.std(0, keepdim=True) + 1e-8)
+                new_weights = (new_weights - new_weights.mean(1, keepdim=True))/(new_weights.std(1, keepdim=True) + 1e-8)
+
+                # Put the new weights
+                replicators.put_weights(new_weights)
+
+
+
+                scores = torch.cosine_similarity(old_weights, new_weights)
                 pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f}')
-                
-                replicators.crossover(torch.softmax(scores/temperature, 0), new_replicators, 5)
+                # replicators.crossover(torch.softmax(scores/temperature, 0), new_replicators, num_replace)
                 replicators.mutate()
                 if stepi%keep_each == 0:
                     weight_space.append(old_weights.detach().cpu().numpy())

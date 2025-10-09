@@ -1,0 +1,5 @@
+*.png
+*.gif
+__pycache__/viz.cpython-313.pyc
+!assets/
+!assets/**
