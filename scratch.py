@@ -9,6 +9,10 @@ import umap
 import math
 from tqdm.auto import tqdm
 
+# Vendi score package
+# pip install vendi_score
+from vendi_score import vendi
+
 class Replicators(nn.Module):
     """
     
@@ -86,6 +90,37 @@ class Replicators(nn.Module):
 
         return out.T
 
+
+def compute_vendi_score(weights):
+    """
+    Compute Vendi Score for model weights using the official vendi_score package.
+    
+    Args:
+        weights: torch.Tensor of shape (K, weight_dim) containing model weights
+    
+    Returns:
+        vendi_score: float, the Vendi Score measuring diversity
+    """
+    weights_np = weights.detach().cpu().numpy()
+    
+    # Compute RBF kernel matrix
+    # Calculate pairwise squared distances
+    pairwise_sq_dists = np.sum((weights_np[:, None, :] - weights_np[None, :, :]) ** 2, axis=2)
+    
+    # Use median heuristic for bandwidth selection
+    bandwidth = np.median(pairwise_sq_dists[pairwise_sq_dists > 0])
+    if bandwidth == 0:
+        bandwidth = 1.0
+    
+    # Compute RBF kernel: K(x,y) = exp(-||x-y||^2 / (2 * bandwidth))
+    K_matrix = np.exp(-pairwise_sq_dists / (2 * bandwidth))
+    
+    # Compute Vendi Score using the kernel matrix
+    vs = vendi.score_K(K=K_matrix)
+    
+    return vs
+
+
 def plot(weights, scores):
     umapper = umap.UMAP(n_components=2,
                         n_neighbors=15,
@@ -156,7 +191,12 @@ if __name__=='__main__':
                 # old_weights = replicators.get_weights()
 
                 scores = torch.cosine_similarity(combo_weights, new_replicators)
-                pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f}')
+                
+                # Compute Vendi Score for diversity using the official package
+                if stepi%keep_each == 0:
+                    vendi_score = compute_vendi_score(combo_weights)
+                
+                pbar.set_description(f'Step {stepi} | Max score: {scores.max().item():.4f} | Mean score: {scores.mean().item():.4f} | Min score: {scores.min().item():.4f} | Vendi: {vendi_score:.2f}')
 
                 # new_replicators = (new_replicators - new_replicators.mean(dim=0, keepdim=True))/(new_replicators.std(dim=0, keepdim=True) + 1e-8)
                 # new_replicators = (new_replicators - new_replicators.mean(dim=1, keepdim=True))/(new_replicators.std(dim=1, keepdim=True) + 1e-8)
@@ -171,10 +211,10 @@ if __name__=='__main__':
                     weight_space = weight_space[-1:]
                     all_scores = all_scores[-1:]
                     plot(weight_space[-1:], all_scores[-1:])
-        
-        
-        
 
 
-    
+
+
+
+
 
