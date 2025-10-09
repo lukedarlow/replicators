@@ -38,6 +38,10 @@ class Replicators(nn.Module):
 
     def forward(self):
 
+        # TODO: random mutations
+
+        noise = torch.normal()
+
         old_individuals = self.individuals.data.clone() # (pop_size, d_hidden, d_hidden)
 
         select_indices = np.random.choice(np.arange(self.pop_size), size=self.pairs_per_step*2, replace=False) # (pairs_per_step*2,)
