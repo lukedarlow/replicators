@@ -8,7 +8,7 @@ from tqdm.auto import tqdm
 from viz import plot, create_umap_gif, plot_scores_over_time
 
 class Replicators(nn.Module):
-    def __init__(self, d_hidden, pop_size, pairs_per_step, embedding_type='fourier', normalize=True, binary=True):
+    def __init__(self, d_hidden, pop_size, pairs_per_step, embedding_type='fourier', normalize=True, binary=False):
         super().__init__()
 
         self.pop_size = pop_size
