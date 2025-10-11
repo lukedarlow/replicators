@@ -3,3 +3,5 @@
 __pycache__/viz.cpython-313.pyc
 !assets/
 !assets/**
+**/.pyc
+**/.DS_Store

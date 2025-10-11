@@ -5,6 +5,150 @@ import seaborn as sns
 import imageio
 from pathlib import Path
 from tqdm.auto import tqdm
+import os
+sns.set_style("darkgrid")
+
+
+def plot_individual_heatmaps(individuals, scores=None, output_dir='individual_heatmaps', step=None, max_size=10):
+    """
+    Plot and save a heatmap for each individual in the population.
+    
+    Parameters:
+    -----------
+    individuals : np.ndarray or torch.Tensor
+        Population tensor of shape (pop_size, d_hidden, d_hidden)
+    scores : np.ndarray or None
+        Optional scores for each individual of shape (pop_size,)
+    output_dir : str
+        Directory to save the heatmap images
+    step : int or None
+        Optional step number to include in filenames
+    """
+    # Convert to numpy if needed
+    if hasattr(individuals, 'detach'):
+        individuals = individuals.detach().cpu().numpy()
+    if scores is not None and hasattr(scores, 'detach'):
+        scores = scores.detach().cpu().numpy()
+    
+    # Create output directory
+    os.makedirs(output_dir, exist_ok=True)
+    
+    pop_size = individuals.shape[0]
+
+    if max_size == "none":
+        num_ind_to_plot = pop_size
+    else:
+        num_ind_to_plot = min(max_size, pop_size)
+    
+    # Determine colormap range across all individuals for consistency
+    vmin = individuals.min()
+    vmax = individuals.max()
+    
+    for i in range(num_ind_to_plot):
+        fig, ax = plt.subplots(figsize=(8, 7))
+        
+        # Plot heatmap
+        im = ax.imshow(individuals[i], cmap='viridis', aspect='auto', vmin=vmin, vmax=vmax)
+        
+        # Add colorbar
+        cbar = plt.colorbar(im, ax=ax)
+        cbar.set_label('Weight Value', rotation=270, labelpad=20)
+        
+        # Set labels
+        ax.set_xlabel('Hidden Dimension')
+        ax.set_ylabel('Hidden Dimension')
+        
+        # Create title
+        title = f'Individual {i}'
+        if step is not None:
+            title += f' (Step {step})'
+        if scores is not None:
+            title += f'\nScore: {scores[i]:.4f}'
+        ax.set_title(title)
+        
+        # Add grid
+        ax.grid(False)
+        
+        # Save figure
+        if step is not None:
+            filename = f'individual_{i:04d}_step_{step:04d}.png'
+        else:
+            filename = f'individual_{i:04d}.png'
+        
+        filepath = os.path.join(output_dir, filename)
+        plt.savefig(filepath, dpi=100, bbox_inches='tight')
+        plt.close(fig)
+    
+    print(f"Saved {pop_size} heatmaps to {output_dir}/")
+
+
+def plot_top_individuals_heatmaps(individuals, scores, top_k=10, output_dir='top_individuals', step=None):
+    """
+    Plot and save heatmaps for the top K individuals based on scores.
+    
+    Parameters:
+    -----------
+    individuals : np.ndarray or torch.Tensor
+        Population tensor of shape (pop_size, d_hidden, d_hidden)
+    scores : np.ndarray
+        Scores for each individual of shape (pop_size,)
+    top_k : int
+        Number of top individuals to plot
+    output_dir : str
+        Directory to save the heatmap images
+    step : int or None
+        Optional step number to include in filenames
+    """
+    # Convert to numpy if needed
+    if hasattr(individuals, 'detach'):
+        individuals = individuals.detach().cpu().numpy()
+    if hasattr(scores, 'detach'):
+        scores = scores.detach().cpu().numpy()
+    
+    # Get top K indices
+    top_indices = np.argsort(scores)[-top_k:][::-1]
+    
+    # Create output directory
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Determine colormap range
+    vmin = individuals[top_indices].min()
+    vmax = individuals[top_indices].max()
+    
+    for rank, idx in enumerate(top_indices):
+        fig, ax = plt.subplots(figsize=(8, 7))
+        
+        # Plot heatmap
+        im = ax.imshow(individuals[idx], cmap='viridis', aspect='auto', vmin=vmin, vmax=vmax)
+        
+        # Add colorbar
+        cbar = plt.colorbar(im, ax=ax)
+        cbar.set_label('Weight Value', rotation=270, labelpad=20)
+        
+        # Set labels
+        ax.set_xlabel('Hidden Dimension')
+        ax.set_ylabel('Hidden Dimension')
+        
+        # Create title
+        title = f'Rank {rank+1} - Individual {idx} (Score: {scores[idx]:.4f})'
+        if step is not None:
+            title = f'Step {step} | ' + title
+        ax.set_title(title)
+        
+        # Add grid
+        ax.grid(False)
+        
+        # Save figure
+        if step is not None:
+            filename = f'rank_{rank+1:02d}_individual_{idx:04d}_step_{step:04d}.png'
+        else:
+            filename = f'rank_{rank+1:02d}_individual_{idx:04d}.png'
+        
+        filepath = os.path.join(output_dir, filename)
+        plt.savefig(filepath, dpi=100, bbox_inches='tight')
+        plt.close(fig)
+    
+    print(f"Saved top {top_k} heatmaps to {output_dir}/")
 
 def plot_scores_over_time(all_scores, save_path='scores_over_time.png'):
     """
@@ -104,15 +248,6 @@ def plot(weights, scores):
     plt.close(fig)
 
 def create_umap_gif(all_populations, all_scores, output_dir='umap_frames', gif_path='evolution.gif'):
-    """
-    Create UMAP embedding for all timesteps at once, then generate individual frames and combine into GIF.
-    
-    Args:
-        all_populations: List of population arrays, each of shape (pop_size, d_hidden, d_hidden)
-        all_scores: List of score arrays, each of shape (pop_size,)
-        output_dir: Directory to save individual frames
-        gif_path: Path for output GIF
-    """
     output_dir = Path(output_dir)
     output_dir.mkdir(exist_ok=True)
     
@@ -162,14 +297,20 @@ def create_umap_gif(all_populations, all_scores, output_dir='umap_frames', gif_p
         
         ax.set_xlim(x_min - x_margin, x_max + x_margin)
         ax.set_ylim(y_min - y_margin, y_max + y_margin)
-        ax.set_xlabel('UMAP 1')
-        ax.set_ylabel('UMAP 2')
         
-        plt.colorbar(scatter, ax=ax, label='Replication Score')
+        # Remove all labels, ticks, spines, and grid
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['bottom'].set_visible(False)
+        ax.spines['left'].set_visible(False)
+        ax.set_facecolor('white')
+        fig.patch.set_facecolor('white')
         
         # Save frame
         frame_path = output_dir / f'frame_{i:04d}.png'
-        plt.savefig(frame_path, dpi=100, bbox_inches='tight')
+        plt.savefig(frame_path, dpi=100, bbox_inches='tight', facecolor='white')
         plt.close()
         
         frame_paths.append(frame_path)
